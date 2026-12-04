@@ -1,0 +1,54 @@
+﻿
+
+==============================================================================
+ETAPA 03 - Execucao do pipeline com 3 workers
+-- 2026-12-01 23:50:30
+==============================================================================
+
+PS> docker exec calango-scheduler-svc airflow dags unpause ingestao_marketplace
+No paused DAGs were found
+
+PS> docker exec calango-scheduler-svc airflow dags trigger ingestao_marketplace -r manual_20261201_235030
+2026-12-02T02:50:39.702042Z [info     ] creating dag run               [airflow.serialization.definitions.dag] loc=dag.py:655 logical_date=None partition_key=None run_after=datetime.datetime(2026, 12, 2, 2, 50, 39, 678222, tzinfo=Timezone('UTC')) run_id=manual_20261201_235030
+     |                      |                        |                     |                   |          | last_scheduling_decis |              |          |            |        |                     
+conf | dag_id               | dag_run_id             | data_interval_start | data_interval_end | end_date | ion                   | logical_date | run_type | start_date | state  | triggering_user_name
+=====+======================+========================+=====================+===================+==========+=======================+==============+==========+============+========+=====================
+{}   | ingestao_marketplace | manual_20261201_235030 | None                | None              | None     | None                  | None         | manual   | None       | queued | airflow
+
+Aguardando a execucao manual_20261201_235030 terminar...
+Estado final: success
+
+==============================================================================
+Estado de cada task
+-- 2026-12-01 23:51:13
+==============================================================================
+
+PS> docker exec calango-scheduler-svc airflow tasks states-for-dag-run ingestao_marketplace manual_20261201_235030
+dag_id               | logical_date | task_id             | state   | start_date                       | end_date                        
+=====================+==============+=====================+=========+==================================+=================================
+ingestao_marketplace |              | extrair_users       | success | 2026-12-02T02:50:41.213684+00:00 | 2026-12-02T02:51:02.850373+00:00
+ingestao_marketplace |              | carregar_carts      | success | 2026-12-02T02:51:02.300292+00:00 | 2026-12-02T02:51:02.942402+00:00
+ingestao_marketplace |              | carregar_users      | success | 2026-12-02T02:51:03.158213+00:00 | 2026-12-02T02:51:03.599048+00:00
+ingestao_marketplace |              | consolidar_execucao | success | 2026-12-02T02:51:04.447667+00:00 | 2026-12-02T02:51:04.935360+00:00
+ingestao_marketplace |              | preparar_estrutura  | success | 2026-12-02T02:50:39.973018+00:00 | 2026-12-02T02:50:40.707369+00:00
+ingestao_marketplace |              | extrair_carts       | success | 2026-12-02T02:50:41.215602+00:00 | 2026-12-02T02:51:02.083477+00:00
+ingestao_marketplace |              | extrair_products    | success | 2026-12-02T02:50:41.216186+00:00 | 2026-12-02T02:51:02.709781+00:00
+ingestao_marketplace |              | carregar_products   | success | 2026-12-02T02:51:03.156660+00:00 | 2026-12-02T02:51:03.601200+00:00
+
+==============================================================================
+Em quais workers cada captura rodou (tabela de resumo no DW)
+-- 2026-12-01 23:51:17
+==============================================================================
+
+PS> docker exec calango-dw psql -U marketplace -d marketplace -c "SELECT run_id, qtd_users, qtd_products, qtd_carts, workers FROM analytics.execucoes_ingestao ORDER BY concluido_em DESC LIMIT 5;"
+                run_id                | qtd_users | qtd_products | qtd_carts |           workers            
+--------------------------------------+-----------+--------------+-----------+------------------------------
+ manual_20261201_235030               |        10 |           20 |         7 | worker-1, worker-2, worker-3
+ manual_20261201_234740               |        10 |           20 |         7 | worker-1, worker-2, worker-3
+ manual_20261201_233646               |        10 |           20 |         7 | worker-1, worker-2, worker-3
+ scheduled__2026-12-01T10:00:00+00:00 |        10 |           20 |         7 | worker-1, worker-2, worker-3
+(4 rows)
+
+Abra a UI em http://localhost:8080 -> DAG ingestao_marketplace -> Graph
+(print do relatorio: o graph da execucao, todo verde).
+Proximo passo: .\scripts\04_destruir_workers.ps1

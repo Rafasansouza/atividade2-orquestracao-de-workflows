@@ -1,0 +1,373 @@
+---
+# =============================================================================
+# CALANGO INVESTIMENTOS — NUCLEO DO AIRFLOW DISTRIBUIDO ("cerebro")
+# =============================================================================
+#
+# Sobe tudo o que e CENTRAL. As tasks NAO rodam aqui: quem executa sao os
+# workers Celery (pasta ../airflow-workers).
+#
+#   Servico                Papel na arquitetura                        Acesso
+#   ---------------------  ------------------------------------------  ----------------------
+#   postgres               Banco de metadados do Airflow               localhost:5432
+#   db-marketplace         Data Warehouse (dados do marketplace)       localhost:5435
+#   redis                  Broker: a FILA de tasks a executar          localhost:6379
+#   redis-commander        Tela para espiar a fila do Redis            http://localhost:8081
+#   airflow-init           Migra o banco, cria admin/pool/connection   (roda uma vez)
+#   airflow-apiserver      UI do Airflow + Execution API               http://localhost:8080
+#   airflow-scheduler      Le as DAGs e publica as tasks na fila       —
+#   airflow-dag-processor  Faz o parse dos arquivos de DAG             —
+#   airflow-triggerer      Cuida de tasks deferrable                   —
+#   flower                 Painel dos workers Celery                   http://localhost:5555
+#
+# Caminho de uma task:
+#   scheduler --(publica)--> redis --(worker pega)--> worker executa
+#   worker --(estado/XCom via Execution API)--> api-server --> postgres
+#
+# Como usar (dentro da pasta airflow-scheduler/):
+#   docker compose -f docker-compose-scheduler.yaml up -d
+#   docker compose -f docker-compose-scheduler.yaml ps
+#   docker compose -f docker-compose-scheduler.yaml down
+#   (o -f e obrigatorio: o arquivo nao tem o nome padrao docker-compose.yaml)
+#
+# Login na UI: airflow / airflow (definidos no .env).
+#
+# Base: docker-compose.yaml oficial do Airflow 3.4.0, com CeleryExecutor no
+# lugar do LocalExecutor usado na Atividade 01.
+# =============================================================================
+
+# Nome do projeto no Docker. Ele tambem da nome a rede criada aqui:
+# "calango-scheduler_airflow-net". Os workers e o autoscaler entram nessa
+# rede como externa, entao este nome nao deve ser alterado.
+name: calango-scheduler
+
+# -----------------------------------------------------------------------------
+# BLOCO COMUM (ancora YAML)
+# -----------------------------------------------------------------------------
+# Todos os componentes do Airflow usam a MESMA imagem e a MESMA configuracao;
+# o que muda entre eles e so o "command".
+x-airflow-common: &airflow-common
+  image: apache/airflow:3.4.0
+  user: "${AIRFLOW_UID:-50000}:0"
+  env_file:
+    - .env
+
+  # Toda variavel AIRFLOW__SECAO__CHAVE substitui uma opcao do airflow.cfg.
+  environment: &airflow-common-env
+    # --- Executor ---
+    # CeleryExecutor: o scheduler NAO executa as tasks; ele as envia para uma
+    # fila (Redis) e os workers Celery as executam.
+    AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+
+    # --- Banco de metadados ---
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@calango-postgres:5432/airflow
+
+    # --- Celery ---
+    # BROKER = a fila. O scheduler publica aqui e os workers retiram.
+    AIRFLOW__CELERY__BROKER_URL: redis://calango-redis:6379/0
+    # RESULT BACKEND = onde o Celery anota se a task deu certo ou errado.
+    AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql://airflow:airflow@calango-postgres:5432/airflow
+    AIRFLOW__CELERY__WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+
+    # --- Airflow 3: o worker fala com a API, nao com o banco ---
+    # No Airflow 3 a task roda sobre o Task SDK, que chama a Execution API do
+    # api-server autenticando com um JWT assinado pelo segredo abaixo. Por isso
+    # o worker precisa alcancar "calango-apiserver" e ter o MESMO JWT_SECRET.
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: 'http://calango-apiserver:8080/execution/'
+
+    # --- Comportamento geral ---
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'false'
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Sao_Paulo
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
+    AIRFLOW__LOGGING__LOGGING_LEVEL: INFO
+
+    # Teto global de tasks simultaneas. Precisa ser maior que 5 runs x 3 tasks
+    # de captura, senao o proprio Airflow segura a fila e o pico nao aparece.
+    AIRFLOW__CORE__PARALLELISM: 32
+    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: 32
+
+    # O pacote calango nao e DAG, entao mora em src/ e entra no path por aqui.
+    PYTHONPATH: /opt/airflow/src
+
+  # Pastas do host espelhadas dentro do container. Os workers montam ESTAS
+  # MESMAS pastas: todo mundo precisa enxergar o mesmo codigo de DAG.
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./src:/opt/airflow/src
+    - ./logs:/opt/airflow/logs
+    - ./plugins:/opt/airflow/plugins
+
+  depends_on: &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    db-marketplace:
+      condition: service_healthy
+
+  networks:
+    - airflow-net
+
+# =============================================================================
+services:
+
+  # ---------------------------------------------------------------------------
+  # POSTGRES — banco de metadados do Airflow
+  # ---------------------------------------------------------------------------
+  # Guarda DAGs, execucoes, estado de cada task, XComs, usuarios e Connections.
+  postgres:
+    image: postgres:16
+    # container_name fixo: workers e autoscaler acham o banco por este nome.
+    container_name: calango-postgres
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    ports:
+      - "${METADATA_DB_PORT:-5432}:5432"
+    volumes:
+      - postgres-metadata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 10s
+    restart: always
+    networks:
+      - airflow-net
+
+  # ---------------------------------------------------------------------------
+  # DB-MARKETPLACE — o Data Warehouse ("outra estrutura" pedida no enunciado)
+  # ---------------------------------------------------------------------------
+  # Banco de NEGOCIO, separado do banco de metadados do Airflow. E aqui que o
+  # pipeline grava users, products e carts da FakeStore API.
+  db-marketplace:
+    image: postgres:16
+    container_name: calango-dw
+    environment:
+      POSTGRES_USER: ${DW_USER:-marketplace}
+      POSTGRES_PASSWORD: ${DW_PASSWORD:-marketplace}
+      POSTGRES_DB: ${DW_NAME:-marketplace}
+    ports:
+      # 5435 no host porque a 5433 e a 5434 costumam estar ocupadas por outros projetos.
+      - "${DW_PORT:-5435}:5432"
+    volumes:
+      - dw-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${DW_USER:-marketplace}", "-d", "${DW_NAME:-marketplace}"]
+      interval: 10s
+      retries: 5
+      start_period: 10s
+    restart: always
+    networks:
+      - airflow-net
+
+  # ---------------------------------------------------------------------------
+  # REDIS — o broker (a fila de tasks)
+  # ---------------------------------------------------------------------------
+  # O scheduler coloca cada task pronta numa lista chamada "default". Cada
+  # worker escuta essa lista. O autoscaler mede o tamanho dela (LLEN default)
+  # para decidir se aumenta ou diminui a capacidade.
+  redis:
+    image: redis:7.4-alpine
+    container_name: calango-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      retries: 5
+      start_period: 10s
+    restart: always
+    networks:
+      - airflow-net
+
+  # ---------------------------------------------------------------------------
+  # REDIS COMMANDER — tela web para ver o conteudo do Redis
+  # http://localhost:8081
+  # ---------------------------------------------------------------------------
+  # Evidencia visual da fila "default" enchendo durante o pico.
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: calango-redis-commander
+    environment:
+      REDIS_HOSTS: "local:calango-redis:6379"   # formato apelido:host:porta
+    ports:
+      - "${REDIS_COMMANDER_PORT:-8081}:8081"
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - airflow-net
+
+  # ---------------------------------------------------------------------------
+  # AIRFLOW INIT — preparacao (roda uma vez e termina com Exited (0))
+  # ---------------------------------------------------------------------------
+  # 1) migra o banco de metadados e cria o usuario admin da UI;
+  # 2) cria o pool que limita a concorrencia da carga no DW;
+  # 3) cria a Connection postgres_marketplace, usada pelo PostgresHook.
+  airflow-init:
+    <<: *airflow-common
+    container_name: calango-init
+    entrypoint: /bin/bash
+    user: "0:0"
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: 'true'
+      _AIRFLOW_WWW_USER_CREATE: 'true'
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER:-airflow}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-airflow}
+    command:
+      - -c
+      - |
+        mkdir -p /opt/airflow/logs
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/logs
+
+        # Chamar via /entrypoint aplica _AIRFLOW_DB_MIGRATE e
+        # _AIRFLOW_WWW_USER_CREATE antes do comando.
+        /entrypoint airflow version
+
+        /entrypoint airflow pools set carga_dw 6 \
+          "Limita quantas cargas simultaneas escrevem no Data Warehouse"
+
+        /entrypoint airflow connections delete postgres_marketplace || true
+        /entrypoint airflow connections add postgres_marketplace \
+          --conn-type postgres \
+          --conn-host calango-dw \
+          --conn-port 5432 \
+          --conn-login "${DW_USER:-marketplace}" \
+          --conn-password "${DW_PASSWORD:-marketplace}" \
+          --conn-schema "${DW_NAME:-marketplace}"
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # API SERVER — UI do Airflow + Execution API
+  # http://localhost:8080
+  # ---------------------------------------------------------------------------
+  # No Airflow 3 o antigo "webserver" virou "api-server": alem da interface, ele
+  # expoe a Execution API que todos os workers usam para ler e gravar o estado
+  # das tasks. Se ele cair, os workers param de conseguir executar.
+  airflow-apiserver:
+    <<: *airflow-common
+    container_name: calango-apiserver
+    command: api-server
+    ports:
+      - "${AIRFLOW_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ---------------------------------------------------------------------------
+  # SCHEDULER — o "maestro"
+  # ---------------------------------------------------------------------------
+  # Decide quais tasks ja podem rodar e as publica na fila do Redis.
+  # Com CeleryExecutor ele NAO executa task nenhuma.
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: calango-scheduler-svc
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ---------------------------------------------------------------------------
+  # DAG PROCESSOR — le e interpreta os arquivos da pasta dags/
+  # ---------------------------------------------------------------------------
+  # No Airflow 3 o parse das DAGs saiu do scheduler e virou um processo proprio.
+  airflow-dag-processor:
+    <<: *airflow-common
+    container_name: calango-dag-processor
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ---------------------------------------------------------------------------
+  # TRIGGERER — tasks assincronas (deferrable operators)
+  # ---------------------------------------------------------------------------
+  # Esta DAG nao usa o recurso, mas ele faz parte da arquitetura padrao.
+  airflow-triggerer:
+    <<: *airflow-common
+    container_name: calango-triggerer
+    command: triggerer
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type TriggererJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ---------------------------------------------------------------------------
+  # FLOWER — painel dos workers Celery
+  # http://localhost:5555
+  # ---------------------------------------------------------------------------
+  # Lista os workers conectados a fila e quantas tasks cada um processou. E a
+  # melhor tela para ver a capacidade subindo e descendo.
+  # Obs.: worker removido continua listado como Offline ate o Flower reiniciar.
+  flower:
+    <<: *airflow-common
+    container_name: calango-flower
+    command: celery flower
+    ports:
+      - "${FLOWER_PORT:-5555}:5555"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:5555/"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+# =============================================================================
+# VOLUMES
+# =============================================================================
+# Para apagar tudo e comecar do zero:
+#   docker compose -f docker-compose-scheduler.yaml down -v
+volumes:
+  postgres-metadata:
+  dw-data:
+
+# =============================================================================
+# REDE
+# =============================================================================
+# Rede interna onde os containers se enxergam pelo nome. O Docker a chama de
+# "calango-scheduler_airflow-net" (nome do projeto + nome da rede). E nela que
+# os workers e o autoscaler entram, como rede externa.
+networks:
+  airflow-net:
+    driver: bridge

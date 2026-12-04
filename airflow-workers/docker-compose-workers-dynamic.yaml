@@ -1,0 +1,105 @@
+---
+# =============================================================================
+# CALANGO INVESTIMENTOS — WORKERS DINAMICOS (versao escalavel)
+# =============================================================================
+#
+# Mesma ideia do docker-compose-workers.yaml, mas em vez de um servico por
+# worker (worker-1, worker-2, worker-3) existe UM servico so, "airflow-worker",
+# e a quantidade de copias e escolhida na hora, com --scale.
+#
+# Diferencas em relacao aos workers fixos:
+#   - sem container_name: o Docker numera sozinho
+#     (calango-workers-airflow-worker-1, -2, -3, ...);
+#   - sem hostname fixo: nos logs e no Flower cada worker aparece com o ID do
+#     container (ex.: celery@3f2a9c1b7d4e).
+#
+# E este arquivo que o autoscaler usa: ele cria e remove replicas deste mesmo
+# servico, respeitando o minimo de 1 e o maximo de 5 definidos pela diretoria.
+#
+# Pre-requisito: o projeto calango-scheduler ja deve estar rodando.
+#
+# ATENCAO: este arquivo e o docker-compose-workers.yaml usam o MESMO projeto
+#   (calango-workers). De "down" em um antes de subir o outro.
+#
+# Como usar (dentro da pasta airflow-workers/):
+#
+#   Subir com N workers:
+#     docker compose -f docker-compose-workers-dynamic.yaml up -d --scale airflow-worker=5
+#
+#   Mudar a quantidade SEM derrubar os que ja estao rodando (--no-recreate):
+#     docker compose -f docker-compose-workers-dynamic.yaml up -d --no-recreate --scale airflow-worker=2
+#
+#   Ver quantos estao rodando:
+#     docker compose -f docker-compose-workers-dynamic.yaml ps
+#
+#   Destruir todos:
+#     docker compose -f docker-compose-workers-dynamic.yaml down
+# =============================================================================
+
+# Mesmo projeto do arquivo de workers fixos.
+name: calango-workers
+
+# =============================================================================
+services:
+
+  # ---------------------------------------------------------------------------
+  # airflow-worker — molde de worker, replicado com --scale
+  # ---------------------------------------------------------------------------
+  airflow-worker:
+    image: apache/airflow:3.4.0
+    user: "${AIRFLOW_UID:-50000}:0"
+
+    env_file:
+      - .env
+
+    environment:
+      AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+      AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@calango-postgres:5432/airflow
+      AIRFLOW__CELERY__BROKER_URL: redis://calango-redis:6379/0
+      AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql://airflow:airflow@calango-postgres:5432/airflow
+      AIRFLOW__CELERY__WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+
+      AIRFLOW__CORE__EXECUTION_API_SERVER_URL: 'http://calango-apiserver:8080/execution/'
+
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Sao_Paulo
+      AIRFLOW__LOGGING__LOGGING_LEVEL: INFO
+      PYTHONPATH: /opt/airflow/src
+
+      # Shutdown morno: ao reduzir a capacidade, o SIGTERM chega so ao processo
+      # do Celery, que termina as tasks em andamento antes de encerrar.
+      # Sem isto, reduzir workers mataria tasks no meio do caminho.
+      DUMB_INIT_SETSID: "0"
+
+    command: celery worker
+
+    # Tempo que o Docker espera o warm shutdown antes do SIGKILL.
+    stop_grace_period: 180s
+
+    volumes:
+      - ../airflow-scheduler/dags:/opt/airflow/dags
+      - ../airflow-scheduler/src:/opt/airflow/src
+      - ../airflow-scheduler/logs:/opt/airflow/logs
+      - ../airflow-scheduler/plugins:/opt/airflow/plugins
+
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - 'celery --app airflow.providers.celery.executors.celery_executor.app inspect ping -d "celery@$${HOSTNAME}"'
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
+
+    networks:
+      - nucleo-net
+
+# =============================================================================
+# REDE
+# =============================================================================
+networks:
+  nucleo-net:
+    external: true
+    name: calango-scheduler_airflow-net

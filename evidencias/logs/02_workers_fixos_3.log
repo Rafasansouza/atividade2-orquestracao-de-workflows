@@ -1,0 +1,49 @@
+﻿
+
+==============================================================================
+ETAPA 02 - Workers FIXOS (3), projeto calango-workers
+-- 2026-12-01 23:36:02
+==============================================================================
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-workers\docker-compose-workers.yaml" up -d
+ Container calango-worker-2  Creating
+ Container calango-worker-1  Creating
+ Container calango-worker-3  Creating
+ Container calango-worker-2  Created
+ Container calango-worker-3  Created
+ Container calango-worker-1  Created
+ Container calango-worker-3  Starting
+ Container calango-worker-2  Starting
+ Container calango-worker-1  Starting
+ Container calango-worker-2  Started
+ Container calango-worker-1  Started
+ Container calango-worker-3  Started
+
+Aguardando os workers se registrarem no Celery...
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-workers\docker-compose-workers.yaml" ps
+NAME               IMAGE                  COMMAND                  SERVICE            CREATED          STATUS                             PORTS
+calango-worker-1   apache/airflow:3.4.0   "/usr/bin/dumb-init …"   airflow-worker-1   21 seconds ago   Up 20 seconds (health: starting)   8080/tcp
+calango-worker-2   apache/airflow:3.4.0   "/usr/bin/dumb-init …"   airflow-worker-2   21 seconds ago   Up 20 seconds (health: starting)   8080/tcp
+calango-worker-3   apache/airflow:3.4.0   "/usr/bin/dumb-init …"   airflow-worker-3   21 seconds ago   Up 20 seconds (health: starting)   8080/tcp
+
+==============================================================================
+Workers vistos pelo Celery (a mesma lista que o Flower mostra)
+-- 2026-12-01 23:36:24
+==============================================================================
+
+PS> docker exec calango-worker-1 celery --app airflow.providers.celery.executors.celery_executor.app inspect ping
+2026-12-02T02:36:29.543134Z [warning  ] No visibility_timeout configured in [celery_broker_transport_options]. Using default of 86400 seconds (24 hours). Celery tasks running longer than this will be redelivered by the broker, which terminates the original task. If you have long-running tasks, increase this value in your Airflow configuration: [celery_broker_transport_options] visibility_timeout = <seconds> [airflow.providers.celery.executors.default_celery] loc=default_celery.py:90
+->  celery@worker-1: OK
+        pong
+->  celery@worker-2: OK
+        pong
+->  celery@worker-3: OK
+        pong
+
+3 nodes online.
+
+Containers de worker no ar: 3
+
+Abra o Flower em http://localhost:5555 -> aba Workers (print do relatorio).
+Proximo passo: .\scripts\03_executar_dag.ps1

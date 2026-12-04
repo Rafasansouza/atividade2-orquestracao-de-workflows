@@ -1,0 +1,150 @@
+---
+# =============================================================================
+# CALANGO INVESTIMENTOS — WORKERS FIXOS (a "forca de trabalho")
+# =============================================================================
+#
+# Os workers sao quem EXECUTA as tasks. Cada worker:
+#   1. fica escutando a fila "default" no Redis do nucleo;
+#   2. pega uma task e executa o codigo da DAG;
+#   3. grava estado e XCom pela Execution API do api-server;
+#   4. grava o log na pasta logs/ compartilhada.
+#
+# Repare: o worker NAO conversa com o scheduler. Os dois se comunicam so pela
+# fila (Redis) e pela API. Por isso da para colocar workers em qualquer maquina
+# que alcance esses servicos.
+#
+# Neste arquivo os workers sao FIXOS: cada um e um servico com nome proprio.
+# Sao 3, como pede a Atividade 02 ("a quantidade de Workers deve ser fixada
+# em 3 para execucao"). Para um quarto, copie o bloco e troque o numero.
+#
+# Pre-requisito: o projeto calango-scheduler ja deve estar rodando (e ele que
+# cria a rede, o Postgres, o Redis e o api-server que os workers usam).
+#
+# Como usar (dentro da pasta airflow-workers/):
+#   docker compose -f docker-compose-workers.yaml up -d     # sobe os 3 workers
+#   docker compose -f docker-compose-workers.yaml ps        # confere o status
+#   docker compose -f docker-compose-workers.yaml stop      # interrompe
+#   docker compose -f docker-compose-workers.yaml down      # destroi
+#
+# ATENCAO: este arquivo e o docker-compose-workers-dynamic.yaml usam o MESMO
+#   projeto (calango-workers). De "down" em um antes de subir o outro.
+#
+# DEV (tudo na mesma maquina): os workers entram na rede do projeto
+#   calango-scheduler e acham os servicos pelo nome do container.
+# PRODUCAO (maquinas separadas): troque "calango-postgres", "calango-redis" e
+#   "calango-apiserver" pelo IP da maquina do nucleo e remova os blocos
+#   "networks".
+# =============================================================================
+
+name: calango-workers
+
+# -----------------------------------------------------------------------------
+# BLOCO COMUM A TODOS OS WORKERS (ancora YAML)
+# -----------------------------------------------------------------------------
+x-worker-common: &worker-common
+  # MESMA imagem e versao do nucleo: o worker roda o mesmo Airflow.
+  image: apache/airflow:3.4.0
+  user: "${AIRFLOW_UID:-50000}:0"
+
+  # Traz FERNET_KEY e JWT_SECRET, que precisam bater com os do nucleo.
+  env_file:
+    - .env
+
+  environment:
+    AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+
+    # Onde estao o banco e a fila (maquina do nucleo).
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@calango-postgres:5432/airflow
+    AIRFLOW__CELERY__BROKER_URL: redis://calango-redis:6379/0
+    AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql://airflow:airflow@calango-postgres:5432/airflow
+    AIRFLOW__CELERY__WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+
+    # Airflow 3: a task roda sobre o Task SDK e fala com a Execution API.
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: 'http://calango-apiserver:8080/execution/'
+
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Sao_Paulo
+    AIRFLOW__LOGGING__LOGGING_LEVEL: INFO
+    PYTHONPATH: /opt/airflow/src
+
+    # ---- SHUTDOWN MORNO (nao perder trabalho ao reduzir a capacidade) -------
+    # A imagem do Airflow usa o dumb-init, que por padrao cria uma nova sessao
+    # e repassa o sinal para TODO o grupo de processos — o que mataria tambem
+    # a task em andamento. Com DUMB_INIT_SETSID=0 o SIGTERM chega SO ao
+    # processo principal do Celery, que entao faz "warm shutdown": para de
+    # pegar tasks novas, termina as que estao rodando e so entao encerra.
+    DUMB_INIT_SETSID: "0"
+
+  # Inicia o worker Celery escutando a fila "default".
+  command: celery worker
+
+  # Quanto tempo o Docker espera o warm shutdown terminar antes de dar SIGKILL.
+  # Precisa ser maior que a task mais longa (aqui, ~20s de simulacao).
+  stop_grace_period: 180s
+
+  # As MESMAS pastas do nucleo: o worker precisa do codigo da DAG e do pacote
+  # calango para executar, e grava o log onde a UI vai procurar.
+  volumes:
+    - ../airflow-scheduler/dags:/opt/airflow/dags
+    - ../airflow-scheduler/src:/opt/airflow/src
+    - ../airflow-scheduler/logs:/opt/airflow/logs
+    - ../airflow-scheduler/plugins:/opt/airflow/plugins
+
+  # Manda um "ping" do Celery para ele mesmo.
+  # ($$ e o jeito de escrever um $ literal no docker compose.)
+  healthcheck:
+    test:
+      - "CMD-SHELL"
+      - 'celery --app airflow.providers.celery.executors.celery_executor.app inspect ping -d "celery@$${HOSTNAME}"'
+    interval: 30s
+    timeout: 10s
+    retries: 5
+    start_period: 45s
+
+  networks:
+    - nucleo-net
+
+# =============================================================================
+# WORKERS — 3 fixos
+# =============================================================================
+# Em cada worker:
+#   container_name -> nome no "docker ps"            (calango-worker-N)
+#   hostname       -> nome nos logs e no Flower      (worker-N)
+#   aliases        -> permite o api-server buscar o log da task em andamento
+#                     direto no worker (http://worker-N:8793)
+services:
+
+  airflow-worker-1:
+    <<: *worker-common
+    container_name: calango-worker-1
+    hostname: worker-1
+    networks:
+      nucleo-net:
+        aliases: [worker-1]
+
+  airflow-worker-2:
+    <<: *worker-common
+    container_name: calango-worker-2
+    hostname: worker-2
+    networks:
+      nucleo-net:
+        aliases: [worker-2]
+
+  airflow-worker-3:
+    <<: *worker-common
+    container_name: calango-worker-3
+    hostname: worker-3
+    networks:
+      nucleo-net:
+        aliases: [worker-3]
+
+# =============================================================================
+# REDE
+# =============================================================================
+# "external: true" = a rede NAO e criada aqui; ela ja existe porque foi criada
+# pelo projeto calango-scheduler. Por isso o nucleo sobe primeiro.
+networks:
+  nucleo-net:
+    external: true
+    name: calango-scheduler_airflow-net

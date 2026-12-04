@@ -1,0 +1,67 @@
+﻿
+
+==============================================================================
+ETAPA 06 - De 5 para 2 workers, com os servicos no ar
+-- 2026-12-01 23:53:07
+==============================================================================
+
+==============================================================================
+ANTES - horario de inicio de cada servico do nucleo
+-- 2026-12-01 23:53:07
+==============================================================================
+  calango-apiserver        2026-12-02T02:34:04.697629716Z
+  calango-scheduler-svc    2026-12-02T02:34:04.676210665Z
+  calango-dag-processor    2026-12-02T02:34:04.67776858Z
+  calango-triggerer        2026-12-02T02:34:04.68867948Z
+  calango-flower           2026-12-02T02:34:04.685141533Z
+  calango-postgres         2026-12-02T02:32:41.423886567Z
+  calango-redis            2026-12-02T02:32:41.410127735Z
+  calango-dw               2026-12-02T02:32:41.412529835Z
+
+Workers no ar antes: 5
+
+==============================================================================
+Reduzindo a capacidade
+-- 2026-12-01 23:53:08
+==============================================================================
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-workers\docker-compose-workers-dynamic.yaml" up -d --no-recreate --scale airflow-worker=2
+ Container calango-workers-airflow-worker-1  Running
+ Container calango-workers-airflow-worker-2  Running
+ Container calango-workers-airflow-worker-5  Stopping
+ Container calango-workers-airflow-worker-4  Stopping
+ Container calango-workers-airflow-worker-3  Stopping
+ Container calango-workers-airflow-worker-5  Stopped
+ Container calango-workers-airflow-worker-5  Removing
+ Container calango-workers-airflow-worker-3  Stopped
+ Container calango-workers-airflow-worker-3  Removing
+ Container calango-workers-airflow-worker-4  Stopped
+ Container calango-workers-airflow-worker-4  Removing
+ Container calango-workers-airflow-worker-5  Removed
+ Container calango-workers-airflow-worker-3  Removed
+ Container calango-workers-airflow-worker-4  Removed
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-workers\docker-compose-workers-dynamic.yaml" ps
+NAME                               IMAGE                  COMMAND                  SERVICE          CREATED              STATUS                        PORTS
+calango-workers-airflow-worker-1   apache/airflow:3.4.0   "/usr/bin/dumb-init …"   airflow-worker   About a minute ago   Up About a minute (healthy)   8080/tcp
+calango-workers-airflow-worker-2   apache/airflow:3.4.0   "/usr/bin/dumb-init …"   airflow-worker   About a minute ago   Up About a minute (healthy)   8080/tcp
+
+Workers no ar depois: 2
+
+==============================================================================
+DEPOIS - os servicos do nucleo nao foram recriados
+-- 2026-12-01 23:53:20
+==============================================================================
+  calango-apiserver        2026-12-02T02:34:04.697629716Z   INALTERADO
+  calango-scheduler-svc    2026-12-02T02:34:04.676210665Z   INALTERADO
+  calango-dag-processor    2026-12-02T02:34:04.67776858Z   INALTERADO
+  calango-triggerer        2026-12-02T02:34:04.68867948Z   INALTERADO
+  calango-flower           2026-12-02T02:34:04.685141533Z   INALTERADO
+  calango-postgres         2026-12-02T02:32:41.423886567Z   INALTERADO
+  calango-redis            2026-12-02T02:32:41.410127735Z   INALTERADO
+  calango-dw               2026-12-02T02:32:41.412529835Z   INALTERADO
+
+OK: todos os servicos do nucleo mantiveram o mesmo StartedAt -
+a capacidade mudou sem derrubar nada.
+
+Proximo passo: .\scripts\07_subir_autoscaler.ps1

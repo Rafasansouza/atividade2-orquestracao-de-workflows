@@ -1,0 +1,125 @@
+﻿
+
+==============================================================================
+ETAPA 09 - Dados no Data Warehouse (calango-dw, base marketplace)
+-- 2026-12-02 00:05:14
+==============================================================================
+
+==============================================================================
+Volume por tabela
+-- 2026-12-02 00:05:14
+==============================================================================
+
+PS> docker exec calango-dw psql -U marketplace -d marketplace -c "SELECT 'raw.fakestore_payload' AS tabela, count(*) AS linhas FROM raw.fakestore_payload
+UNION ALL SELECT 'analytics.usuarios',       count(*) FROM analytics.usuarios
+UNION ALL SELECT 'analytics.produtos',       count(*) FROM analytics.produtos
+UNION ALL SELECT 'analytics.carrinhos',      count(*) FROM analytics.carrinhos
+UNION ALL SELECT 'analytics.carrinho_itens', count(*) FROM analytics.carrinho_itens
+UNION ALL SELECT 'analytics.execucoes_ingestao', count(*) FROM analytics.execucoes_ingestao
+ORDER BY 1;"
+            tabela            | linhas 
+------------------------------+--------
+ analytics.carrinho_itens     |     14
+ analytics.carrinhos          |      7
+ analytics.execucoes_ingestao |     14
+ analytics.produtos           |     20
+ analytics.usuarios           |     10
+ raw.fakestore_payload        |     42
+(6 rows)
+
+==============================================================================
+Amostra de produtos
+-- 2026-12-02 00:05:15
+==============================================================================
+
+PS> docker exec calango-dw psql -U marketplace -d marketplace -c "SELECT id, left(titulo, 40) AS titulo, categoria, preco, avaliacao FROM analytics.produtos ORDER BY id LIMIT 8;"
+ id |                  titulo                  |   categoria    | preco  | avaliacao 
+----+------------------------------------------+----------------+--------+-----------
+  1 | Fjallraven - Foldsack No. 1 Backpack, Fi | men's clothing | 109.95 |      3.90
+  2 | Mens Casual Premium Slim Fit T-Shirts    | men's clothing |  22.30 |      4.10
+  3 | Mens Cotton Jacket                       | men's clothing |  55.99 |      4.70
+  4 | Mens Casual Slim Fit                     | men's clothing |  15.99 |      2.10
+  5 | John Hardy Women's Legends Naga Gold & S | jewelery       | 695.00 |      4.60
+  6 | Solid Gold Petite Micropave              | jewelery       | 168.00 |      3.90
+  7 | White Gold Plated Princess               | jewelery       |   9.99 |      3.00
+  8 | Pierced Owl Rose Gold Plated Stainless S | jewelery       |  10.99 |      1.90
+(8 rows)
+
+==============================================================================
+Amostra de usuarios
+-- 2026-12-02 00:05:15
+==============================================================================
+
+PS> docker exec calango-dw psql -U marketplace -d marketplace -c "SELECT id, username, nome, cidade FROM analytics.usuarios ORDER BY id LIMIT 8;"
+ id | username  |      nome       |   cidade    
+----+-----------+-----------------+-------------
+  1 | johnd     | John Doe        | kilcoole
+  2 | mor_2314  | David Morrison  | kilcoole
+  3 | kevinryan | Kevin Ryan      | Cullman
+  4 | donero    | Don Romer       | San Antonio
+  5 | derek     | Derek Powell    | san Antonio
+  6 | david_r   | David Russell   | el paso
+  7 | snyder    | Miriam Snyder   | fresno
+  8 | hopkins   | William Hopkins | mesa
+(8 rows)
+
+==============================================================================
+Vendas por carrinho
+-- 2026-12-02 00:05:15
+==============================================================================
+
+PS> docker exec calango-dw psql -U marketplace -d marketplace -c "SELECT c.id, c.usuario_id, c.data_venda, c.qtd_itens, count(i.produto_id) AS produtos_distintos FROM analytics.carrinhos c LEFT JOIN analytics.carrinho_itens i ON i.carrinho_id = c.id GROUP BY 1,2,3,4 ORDER BY c.id;"
+ id | usuario_id | data_venda | qtd_itens | produtos_distintos 
+----+------------+------------+-----------+--------------------
+  1 |          1 | 2020-03-02 |        11 |                  3
+  2 |          1 | 2020-01-02 |        16 |                  3
+  3 |          2 | 2020-03-01 |         3 |                  2
+  4 |          3 | 2020-01-01 |         4 |                  1
+  5 |          3 | 2020-03-01 |         2 |                  2
+  6 |          4 | 2020-03-01 |         5 |                  2
+  7 |          8 | 2020-03-01 |         1 |                  1
+(7 rows)
+
+==============================================================================
+Faturamento por categoria (juncao carrinhos x produtos)
+-- 2026-12-02 00:05:16
+==============================================================================
+
+PS> docker exec calango-dw psql -U marketplace -d marketplace -c "SELECT p.categoria,
+       sum(i.quantidade)                  AS itens_vendidos,
+       round(sum(i.quantidade * p.preco), 2) AS faturamento
+FROM analytics.carrinho_itens i
+JOIN analytics.produtos p ON p.id = i.produto_id
+GROUP BY p.categoria
+ORDER BY faturamento DESC;"
+    categoria     | itens_vendidos | faturamento 
+------------------+----------------+-------------
+ men's clothing   |             31 |     2646.44
+ jewelery         |              4 |     1410.98
+ electronics      |              6 |      624.00
+ women's clothing |              1 |        9.85
+(4 rows)
+
+==============================================================================
+Execucoes registradas e em quais workers rodaram
+-- 2026-12-02 00:05:16
+==============================================================================
+
+PS> docker exec calango-dw psql -U marketplace -d marketplace -c "SELECT run_id, concluido_em, qtd_users, qtd_products, qtd_carts, workers FROM analytics.execucoes_ingestao ORDER BY concluido_em DESC LIMIT 10;"
+         run_id         |         concluido_em          | qtd_users | qtd_products | qtd_carts |                 workers                  
+------------------------+-------------------------------+-----------+--------------+-----------+------------------------------------------
+ pico_20261202_000017_5 | 2026-12-02 03:01:57.437739+00 |        10 |           20 |         7 | 535e6d9343d7, 54d0ee2a2323, 769aa082ce80
+ pico_20261202_000017_4 | 2026-12-02 03:01:38.541418+00 |        10 |           20 |         7 | 769aa082ce80, 96cfd5e6bb44
+ pico_20261202_000017_1 | 2026-12-02 03:01:37.323476+00 |        10 |           20 |         7 | 3463f14ff2a6, 54d0ee2a2323
+ pico_20261202_000017_2 | 2026-12-02 03:01:37.320544+00 |        10 |           20 |         7 | 535e6d9343d7, 54d0ee2a2323
+ pico_20261202_000017_3 | 2026-12-02 03:01:35.87566+00  |        10 |           20 |         7 | 54d0ee2a2323
+ pico_20261201_235415_5 | 2026-12-02 02:55:54.498493+00 |        10 |           20 |         7 | 54d0ee2a2323, aa29ea4c6c9d
+ pico_20261201_235415_4 | 2026-12-02 02:55:42.062502+00 |        10 |           20 |         7 | b9219a7c183a, c6fd5feeb6ae
+ pico_20261201_235415_3 | 2026-12-02 02:55:40.711423+00 |        10 |           20 |         7 | 54d0ee2a2323, b9219a7c183a
+ pico_20261201_235415_2 | 2026-12-02 02:55:37.323096+00 |        10 |           20 |         7 | 54d0ee2a2323, aa29ea4c6c9d
+ pico_20261201_235415_1 | 2026-12-02 02:55:36.863247+00 |        10 |           20 |         7 | 54d0ee2a2323
+(10 rows)
+
+As tabelas analytics sao idempotentes (UPSERT): as 5 execucoes do pico
+atualizam as mesmas linhas, sem duplicar. Ja raw.fakestore_payload
+guarda um lote por execucao e por entidade.

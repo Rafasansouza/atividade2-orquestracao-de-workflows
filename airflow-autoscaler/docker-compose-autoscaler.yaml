@@ -1,0 +1,55 @@
+---
+# =============================================================================
+# CALANGO INVESTIMENTOS — AUTOSCALER DOS WORKERS
+# =============================================================================
+#
+# Um unico container que observa a fila do Celery e ajusta sozinho a quantidade
+# de workers, entre 1 e 5, sem intervencao manual. A logica inteira (e a
+# justificativa da abordagem) esta comentada em autoscaler.py.
+#
+# Pre-requisitos:
+#   1. o projeto calango-scheduler rodando (rede, Redis e api-server);
+#   2. pelo menos 1 worker DINAMICO no ar, que serve de molde para os clones:
+#        cd ../airflow-workers
+#        docker compose -f docker-compose-workers-dynamic.yaml up -d --scale airflow-worker=1
+#
+# Como usar (dentro da pasta airflow-autoscaler/):
+#   docker compose -f docker-compose-autoscaler.yaml up -d --build
+#   docker compose -f docker-compose-autoscaler.yaml logs -f
+#   docker compose -f docker-compose-autoscaler.yaml down
+#
+# Parar o autoscaler NAO derruba os workers: eles continuam como estavam.
+# =============================================================================
+
+name: calango-autoscaler
+
+services:
+
+  autoscaler:
+    build: .
+    container_name: calango-autoscaler
+    env_file:
+      - .env
+
+    environment:
+      # Sem isto o container roda em UTC e os horarios do log/CSV nao batem
+      # com os das outras evidencias.
+      TZ: America/Sao_Paulo
+
+    volumes:
+      # O socket do Docker e o que permite criar e remover os containers de
+      # worker — o equivalente programatico do "docker compose --scale".
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Trilha de evidencia: uma linha por ciclo de decisao.
+      - ../evidencias/logs:/evidencias/logs
+
+    restart: unless-stopped
+
+    # Entra na rede do nucleo para alcancar o Redis pelo nome.
+    networks:
+      - nucleo-net
+
+networks:
+  nucleo-net:
+    external: true
+    name: calango-scheduler_airflow-net

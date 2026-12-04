@@ -1,0 +1,71 @@
+﻿
+
+==============================================================================
+ETAPA 04 - Interromper e destruir os workers
+-- 2026-12-01 23:51:50
+==============================================================================
+Workers no ar antes: 3
+
+==============================================================================
+Interrompendo (stop)
+-- 2026-12-01 23:51:50
+==============================================================================
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-workers\docker-compose-workers.yaml" stop
+ Container calango-worker-3  Stopping
+ Container calango-worker-1  Stopping
+ Container calango-worker-2  Stopping
+ Container calango-worker-2  Stopped
+ Container calango-worker-3  Stopped
+ Container calango-worker-1  Stopped
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-workers\docker-compose-workers.yaml" ps --all
+NAME               IMAGE                  COMMAND                  SERVICE            CREATED          STATUS                              PORTS
+calango-worker-1   apache/airflow:3.4.0   "/usr/bin/dumb-init …"   airflow-worker-1   15 minutes ago   Exited (0) Less than a second ago   
+calango-worker-2   apache/airflow:3.4.0   "/usr/bin/dumb-init …"   airflow-worker-2   15 minutes ago   Exited (0) Less than a second ago   
+calango-worker-3   apache/airflow:3.4.0   "/usr/bin/dumb-init …"   airflow-worker-3   15 minutes ago   Exited (0) Less than a second ago
+
+==============================================================================
+Destruindo (down)
+-- 2026-12-01 23:51:55
+==============================================================================
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-workers\docker-compose-workers.yaml" down
+ Container calango-worker-2  Stopping
+ Container calango-worker-3  Stopping
+ Container calango-worker-1  Stopping
+ Container calango-worker-2  Stopped
+ Container calango-worker-3  Stopped
+ Container calango-worker-2  Removing
+ Container calango-worker-3  Removing
+ Container calango-worker-1  Stopped
+ Container calango-worker-1  Removing
+ Container calango-worker-2  Removed
+ Container calango-worker-1  Removed
+ Container calango-worker-3  Removed
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-workers\docker-compose-workers.yaml" ps --all
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+
+Workers no ar depois: 0
+
+==============================================================================
+O nucleo continua de pe
+-- 2026-12-01 23:51:57
+==============================================================================
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-scheduler\docker-compose-scheduler.yaml" ps --format "table {{.Name}}\t{{.Status}}"
+NAME                      STATUS
+calango-apiserver         Up 17 minutes (healthy)
+calango-dag-processor     Up 17 minutes (healthy)
+calango-dw                Up 19 minutes (healthy)
+calango-flower            Up 17 minutes (healthy)
+calango-postgres          Up 19 minutes (healthy)
+calango-redis             Up 19 minutes (healthy)
+calango-redis-commander   Up 19 minutes (healthy)
+calango-scheduler-svc     Up 17 minutes (healthy)
+calango-triggerer         Up 17 minutes (healthy)
+
+No Flower os workers passam a aparecer como Offline (a lista so e
+limpa quando o Flower reinicia) - vale o print mostrando isso.
+Proximo passo: .\scripts\05_workers_dinamicos_5.ps1

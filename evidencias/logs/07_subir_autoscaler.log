@@ -1,0 +1,100 @@
+﻿
+
+==============================================================================
+ETAPA 07 - Escala automatica (minimo 1, maximo 5)
+-- 2026-12-01 23:53:39
+==============================================================================
+Deixando a frota no piso (1 worker) antes de ligar o autoscaler...
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-workers\docker-compose-workers-dynamic.yaml" up -d --no-recreate --scale airflow-worker=1
+ Container calango-workers-airflow-worker-1  Running
+ Container calango-workers-airflow-worker-2  Stopping
+ Container calango-workers-airflow-worker-2  Stopped
+ Container calango-workers-airflow-worker-2  Removing
+ Container calango-workers-airflow-worker-2  Removed
+Workers no ar: 1
+
+==============================================================================
+Subindo o autoscaler
+-- 2026-12-01 23:53:49
+==============================================================================
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-autoscaler\docker-compose-autoscaler.yaml" up -d --build
+#1 [internal] load local bake definitions
+#1 reading from stdin 688B 0.0s done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 486B 0.0s done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/python:3.12-slim
+#3 DONE 0.1s
+
+#4 [internal] load .dockerignore
+#4 transferring context:
+#4 transferring context: 2B done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 35B done
+#5 DONE 0.0s
+
+#6 [1/4] FROM docker.io/library/python:3.12-slim@sha256:ccc7089399c8bb65dd1fb3ed6d55efa538a3f5e7fca3f5988ac3b5b87e593bf0
+#6 resolve docker.io/library/python:3.12-slim@sha256:ccc7089399c8bb65dd1fb3ed6d55efa538a3f5e7fca3f5988ac3b5b87e593bf0 0.0s done
+#6 DONE 0.0s
+
+#7 [2/4] RUN pip install --no-cache-dir       "docker>=7,<8"       "redis>=5,<7"       "celery>=5.4,<6"       "packaging>=24"
+#7 CACHED
+
+#8 [3/4] WORKDIR /app
+#8 CACHED
+
+#9 [4/4] COPY autoscaler.py .
+#9 CACHED
+
+#10 exporting to image
+#10 exporting layers done
+#10 exporting manifest sha256:51638042648c5d4cdb07b220059c9e61d396d9592e3def733e642a348410c2bf done
+#10 exporting config sha256:b6ad3442fa98b6f226fc283966158f4253595bfe395d6f4b7ce4546c60461764 done
+#10 exporting attestation manifest sha256:001b6aaa1d5c6cfa15a99c2527f9c9b0d12cd489bf2aa6e5bb04dcdd4d1d920f 0.0s done
+#10 exporting manifest list sha256:ddabbbd18ef0be57409f570c732c99640304902a7ff3f010de59eced18ee77f6
+#10 exporting manifest list sha256:ddabbbd18ef0be57409f570c732c99640304902a7ff3f010de59eced18ee77f6 0.0s done
+#10 naming to docker.io/library/calango-autoscaler-autoscaler:latest done
+#10 unpacking to docker.io/library/calango-autoscaler-autoscaler:latest done
+#10 DONE 0.1s
+
+#11 resolving provenance for metadata file
+#11 DONE 0.0s
+ calango-autoscaler-autoscaler  Built
+ Container calango-autoscaler  Creating
+ Container calango-autoscaler  Created
+ Container calango-autoscaler  Starting
+ Container calango-autoscaler  Started
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-autoscaler\docker-compose-autoscaler.yaml" ps
+NAME                 IMAGE                           COMMAND                  SERVICE      CREATED          STATUS          PORTS
+calango-autoscaler   calango-autoscaler-autoscaler   "python autoscaler.py"   autoscaler   16 seconds ago   Up 15 seconds
+
+==============================================================================
+Primeiros ciclos de decisao
+-- 2026-12-01 23:54:07
+==============================================================================
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-autoscaler\docker-compose-autoscaler.yaml" logs --tail 20 autoscaler
+calango-autoscaler  | 2026-12-02 02:53:53 | INFO    | ==============================================================================
+calango-autoscaler  | 2026-12-02 02:53:53 | INFO    | Autoscaler de workers Celery — Calango Investimentos
+calango-autoscaler  | 2026-12-02 02:53:53 | INFO    |   projeto/servico ...... calango-workers / airflow-worker
+calango-autoscaler  | 2026-12-02 02:53:53 | INFO    |   limites .............. minimo 1, maximo 5 workers
+calango-autoscaler  | 2026-12-02 02:53:53 | INFO    |   concorrencia ......... 2 tasks por worker
+calango-autoscaler  | 2026-12-02 02:53:53 | INFO    |   sinal ................ LLEN default + active/reserved do Celery
+calango-autoscaler  | 2026-12-02 02:53:53 | INFO    |   intervalo ............ 10s
+calango-autoscaler  | 2026-12-02 02:53:53 | INFO    |   histerese p/ reduzir . 3 ciclos seguidos
+calango-autoscaler  | 2026-12-02 02:53:53 | INFO    | ==============================================================================
+calango-autoscaler  | 2026-12-02 02:53:59 | INFO    | fila=0   ativas=0   demanda=0   | workers=1 desejado=1 | -
+
+Com a fila vazia, o autoscaler mantem o minimo de 1 worker.
+Para acompanhar ao vivo:
+  docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-autoscaler\docker-compose-autoscaler.yaml" logs -f autoscaler
+
+Proximo passo: .\scripts\08_simular_pico.ps1

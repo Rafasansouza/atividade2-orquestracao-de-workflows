@@ -1,0 +1,24 @@
+﻿
+
+==============================================================================
+ETAPA 00 - Preparacao do ambiente
+-- 2026-12-02 00:12:33
+==============================================================================
+ja existe, mantido: C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-scheduler\.env
+ja existe, mantido: C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-workers\.env
+ja existe, mantido: C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-autoscaler\.env
+
+ATENCAO: FERNET_KEY e JWT_SECRET devem ser IGUAIS em
+  airflow-scheduler/.env  e  airflow-workers/.env
+Os .env.example ja vem com o mesmo par de chaves.
+
+PS> docker --version
+Docker version 28.4.0, build d8eb465
+
+PS> docker compose version
+Docker Compose version v2.39.2-desktop.1
+
+==============================================================================
+Preparacao concluida. Proximo passo: .\scripts\01_subir_nucleo.ps1
+-- 2026-12-02 00:12:33
+==============================================================================

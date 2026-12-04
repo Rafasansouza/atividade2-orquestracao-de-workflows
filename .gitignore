@@ -1,0 +1,13 @@
+# Cada pasta tem o seu .env, copiado do .env.example (ver Etapa 00 do README).
+.env
+
+# Logs de execucao das tasks, escritos pelos containers.
+airflow-scheduler/logs/*
+!airflow-scheduler/logs/.gitkeep
+
+# As evidencias (evidencias/logs e evidencias/prints) FAZEM parte da entrega
+# e sao versionadas de proposito.
+
+__pycache__/
+*.pyc
+.venv/

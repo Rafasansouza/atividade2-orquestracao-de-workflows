@@ -1,0 +1,141 @@
+﻿
+
+==============================================================================
+ETAPA 01 - Carregamento do nucleo (projeto calango-scheduler)
+-- 2026-12-01 23:32:39
+==============================================================================
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-scheduler\docker-compose-scheduler.yaml" up -d
+ Network calango-scheduler_airflow-net  Creating
+ Network calango-scheduler_airflow-net  Created
+ Volume "calango-scheduler_dw-data"  Creating
+ Volume "calango-scheduler_dw-data"  Created
+ Volume "calango-scheduler_postgres-metadata"  Creating
+ Volume "calango-scheduler_postgres-metadata"  Created
+ Container calango-redis  Creating
+ Container calango-dw  Creating
+ Container calango-postgres  Creating
+ Container calango-redis  Created
+ Container calango-redis-commander  Creating
+ Container calango-dw  Created
+ Container calango-postgres  Created
+ Container calango-init  Creating
+ Container calango-redis-commander  Created
+ Container calango-init  Created
+ Container calango-flower  Creating
+ Container calango-dag-processor  Creating
+ Container calango-scheduler-svc  Creating
+ Container calango-triggerer  Creating
+ Container calango-apiserver  Creating
+ Container calango-dag-processor  Created
+ Container calango-triggerer  Created
+ Container calango-apiserver  Created
+ Container calango-flower  Created
+ Container calango-scheduler-svc  Created
+ Container calango-postgres  Starting
+ Container calango-dw  Starting
+ Container calango-redis  Starting
+ Container calango-redis  Started
+ Container calango-redis  Waiting
+ Container calango-dw  Started
+ Container calango-postgres  Started
+ Container calango-postgres  Waiting
+ Container calango-redis  Waiting
+ Container calango-dw  Waiting
+ Container calango-redis  Healthy
+ Container calango-redis-commander  Starting
+ Container calango-dw  Healthy
+ Container calango-postgres  Healthy
+ Container calango-redis  Healthy
+ Container calango-init  Starting
+ Container calango-redis-commander  Started
+ Container calango-init  Started
+ Container calango-init  Waiting
+ Container calango-postgres  Waiting
+ Container calango-postgres  Waiting
+ Container calango-init  Waiting
+ Container calango-postgres  Waiting
+ Container calango-redis  Waiting
+ Container calango-redis  Waiting
+ Container calango-redis  Waiting
+ Container calango-dw  Waiting
+ Container calango-dw  Waiting
+ Container calango-dw  Waiting
+ Container calango-init  Waiting
+ Container calango-init  Waiting
+ Container calango-postgres  Waiting
+ Container calango-redis  Waiting
+ Container calango-redis  Waiting
+ Container calango-dw  Waiting
+ Container calango-dw  Waiting
+ Container calango-init  Waiting
+ Container calango-postgres  Waiting
+ Container calango-redis  Healthy
+ Container calango-redis  Healthy
+ Container calango-postgres  Healthy
+ Container calango-redis  Healthy
+ Container calango-redis  Healthy
+ Container calango-dw  Healthy
+ Container calango-dw  Healthy
+ Container calango-redis  Healthy
+ Container calango-postgres  Healthy
+ Container calango-postgres  Healthy
+ Container calango-postgres  Healthy
+ Container calango-dw  Healthy
+ Container calango-dw  Healthy
+ Container calango-postgres  Healthy
+ Container calango-dw  Healthy
+ Container calango-init  Exited
+ Container calango-scheduler-svc  Starting
+ Container calango-init  Exited
+ Container calango-dag-processor  Starting
+ Container calango-init  Exited
+ Container calango-init  Exited
+ Container calango-triggerer  Starting
+ Container calango-apiserver  Starting
+ Container calango-init  Exited
+ Container calango-flower  Starting
+ Container calango-apiserver  Started
+ Container calango-dag-processor  Started
+ Container calango-flower  Started
+ Container calango-scheduler-svc  Started
+ Container calango-triggerer  Started
+
+Aguardando os servicos ficarem saudaveis...
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-scheduler\docker-compose-scheduler.yaml" ps
+NAME                      IMAGE                                   COMMAND                  SERVICE                 CREATED              STATUS                        PORTS
+calango-apiserver         apache/airflow:3.4.0                    "/usr/bin/dumb-init …"   airflow-apiserver       About a minute ago   Up 23 seconds (healthy)       0.0.0.0:8080->8080/tcp, [::]:8080->8080/tcp
+calango-dag-processor     apache/airflow:3.4.0                    "/usr/bin/dumb-init …"   airflow-dag-processor   About a minute ago   Up 23 seconds (healthy)       8080/tcp
+calango-dw                postgres:16                             "docker-entrypoint.s…"   db-marketplace          About a minute ago   Up About a minute (healthy)   0.0.0.0:5434->5432/tcp, [::]:5434->5432/tcp
+calango-flower            apache/airflow:3.4.0                    "/usr/bin/dumb-init …"   flower                  About a minute ago   Up 23 seconds (healthy)       0.0.0.0:5555->5555/tcp, [::]:5555->5555/tcp
+calango-postgres          postgres:16                             "docker-entrypoint.s…"   postgres                About a minute ago   Up About a minute (healthy)   0.0.0.0:5432->5432/tcp, [::]:5432->5432/tcp
+calango-redis             redis:7.4-alpine                        "docker-entrypoint.s…"   redis                   About a minute ago   Up About a minute (healthy)   0.0.0.0:6379->6379/tcp, [::]:6379->6379/tcp
+calango-redis-commander   rediscommander/redis-commander:latest   "/usr/bin/dumb-init …"   redis-commander         About a minute ago   Up About a minute (healthy)   0.0.0.0:8081->8081/tcp, [::]:8081->8081/tcp
+calango-scheduler-svc     apache/airflow:3.4.0                    "/usr/bin/dumb-init …"   airflow-scheduler       About a minute ago   Up 23 seconds (healthy)       8080/tcp
+calango-triggerer         apache/airflow:3.4.0                    "/usr/bin/dumb-init …"   airflow-triggerer       About a minute ago   Up 23 seconds (healthy)       8080/tcp
+
+==============================================================================
+Checagem da DAG
+-- 2026-12-01 23:34:27
+==============================================================================
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-scheduler\docker-compose-scheduler.yaml" exec -T airflow-scheduler airflow dags list
+dag_id               | fileloc                                   | owners              | is_paused | bundle_name | bundle_version
+=====================+===========================================+=====================+===========+=============+===============
+ingestao_marketplace | /opt/airflow/dags/ingestao_marketplace.py | engenharia-de-dados | False     | dags-folder | None
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-scheduler\docker-compose-scheduler.yaml" exec -T airflow-scheduler airflow dags list-import-errors
+No data found
+
+==============================================================================
+Interfaces disponiveis
+-- 2026-12-01 23:34:33
+==============================================================================
+  Airflow .......... http://localhost:8080   (airflow / airflow)
+  Flower ........... http://localhost:5555
+  Redis Commander .. http://localhost:8081
+  DW (psql) ........ localhost:5434  base marketplace
+
+Nenhum worker esta no ar ainda - o Flower deve aparecer vazio.
+Proximo passo: .\scripts\02_workers_fixos_3.ps1

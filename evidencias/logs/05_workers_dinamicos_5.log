@@ -1,0 +1,64 @@
+﻿
+
+==============================================================================
+ETAPA 05 - Workers DINAMICOS, subindo com 5 replicas
+-- 2026-12-01 23:52:14
+==============================================================================
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-workers\docker-compose-workers-dynamic.yaml" up -d --scale airflow-worker=5
+ Container calango-workers-airflow-worker-5  Creating
+ Container calango-workers-airflow-worker-3  Creating
+ Container calango-workers-airflow-worker-2  Creating
+ Container calango-workers-airflow-worker-1  Creating
+ Container calango-workers-airflow-worker-4  Creating
+ Container calango-workers-airflow-worker-3  Created
+ Container calango-workers-airflow-worker-1  Created
+ Container calango-workers-airflow-worker-4  Created
+ Container calango-workers-airflow-worker-5  Created
+ Container calango-workers-airflow-worker-2  Created
+ Container calango-workers-airflow-worker-2  Starting
+ Container calango-workers-airflow-worker-2  Started
+ Container calango-workers-airflow-worker-5  Starting
+ Container calango-workers-airflow-worker-5  Started
+ Container calango-workers-airflow-worker-4  Starting
+ Container calango-workers-airflow-worker-4  Started
+ Container calango-workers-airflow-worker-1  Starting
+ Container calango-workers-airflow-worker-1  Started
+ Container calango-workers-airflow-worker-3  Starting
+ Container calango-workers-airflow-worker-3  Started
+
+Aguardando os workers se registrarem no Celery...
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-workers\docker-compose-workers-dynamic.yaml" ps
+NAME                               IMAGE                  COMMAND                  SERVICE          CREATED          STATUS                             PORTS
+calango-workers-airflow-worker-1   apache/airflow:3.4.0   "/usr/bin/dumb-init …"   airflow-worker   28 seconds ago   Up 26 seconds (health: starting)   8080/tcp
+calango-workers-airflow-worker-2   apache/airflow:3.4.0   "/usr/bin/dumb-init …"   airflow-worker   28 seconds ago   Up 27 seconds (health: starting)   8080/tcp
+calango-workers-airflow-worker-3   apache/airflow:3.4.0   "/usr/bin/dumb-init …"   airflow-worker   28 seconds ago   Up 26 seconds (health: starting)   8080/tcp
+calango-workers-airflow-worker-4   apache/airflow:3.4.0   "/usr/bin/dumb-init …"   airflow-worker   28 seconds ago   Up 26 seconds (health: starting)   8080/tcp
+calango-workers-airflow-worker-5   apache/airflow:3.4.0   "/usr/bin/dumb-init …"   airflow-worker   28 seconds ago   Up 27 seconds (health: starting)   8080/tcp
+
+Containers de worker no ar: 5
+
+==============================================================================
+Workers vistos pelo Celery
+-- 2026-12-01 23:52:43
+==============================================================================
+
+PS> docker compose -f "C:\Users\Rafael\Documents\workspaces\atividade2-orquestracao-de-workflows\airflow-workers\docker-compose-workers-dynamic.yaml" exec -T --index 1 airflow-worker celery --app airflow.providers.celery.executors.celery_executor.app inspect ping
+2026-12-02T02:52:48.216186Z [warning  ] No visibility_timeout configured in [celery_broker_transport_options]. Using default of 86400 seconds (24 hours). Celery tasks running longer than this will be redelivered by the broker, which terminates the original task. If you have long-running tasks, increase this value in your Airflow configuration: [celery_broker_transport_options] visibility_timeout = <seconds> [airflow.providers.celery.executors.default_celery] loc=default_celery.py:90
+->  celery@bd4af06d5fcc: OK
+        pong
+->  celery@db4d861dc1d4: OK
+        pong
+->  celery@54d0ee2a2323: OK
+        pong
+->  celery@9bdd0f5a1332: OK
+        pong
+->  celery@e8842ad78e93: OK
+        pong
+
+5 nodes online.
+
+Repare nos nomes: sem container_name fixo, cada replica aparece como
+celery@<id do container>. Print do Flower com 5 workers Online.
+Proximo passo: .\scripts\06_reduzir_para_2.ps1
