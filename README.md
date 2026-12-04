@@ -71,7 +71,7 @@ redimensionar os workers sem encostar no scheduler.
 # Roteiro de execução
 
 Todos os comandos em **bash**, a partir da raiz do repositório, na ordem do enunciado — do começo
-ao fim. Precisa de Docker com uns 6 GB de memória disponíveis. No Windows, use o Git Bash ou o WSL.
+ao fim.
 
 A saída de terminal de cada etapa está salva em `evidencias/logs/NN_*.log`, e os prints das
 interfaces em `evidencias/prints/`. Nos logs os caminhos dos `docker compose -f` aparecem
@@ -79,15 +79,35 @@ absolutos, porque a execução foi feita sem trocar de pasta — os comandos sã
 
 ## Etapa 00 — Preparação
 
-Cada pasta tem o seu `.env`. Os `.env.example` já vêm com a mesma `FERNET_KEY` e o mesmo
-`JWT_SECRET` nos três — se forem diferentes, o worker não decifra a Connection do DW e toda task
-falha com 401 na Execution API.
+Pré-requisitos: **git** e **Docker** com uns 6 GB de memória disponíveis. No Windows, use o Git Bash
+ou o WSL — os comandos abaixo são bash.
+
+```bash
+docker --version
+docker compose version
+```
+
+Clone o repositório e entre nele:
+
+```bash
+git clone https://github.com/Rafasansouza/atividade2-orquestracao-de-workflows.git
+cd atividade2-orquestracao-de-workflows
+```
+
+Cada um dos três projetos Compose tem o seu `.env`, que não vai para o repositório. Copie os
+exemplos:
 
 ```bash
 cp airflow-scheduler/.env.example  airflow-scheduler/.env
 cp airflow-workers/.env.example    airflow-workers/.env
 cp airflow-autoscaler/.env.example airflow-autoscaler/.env
 ```
+
+Os `.env.example` já vêm com a mesma `FERNET_KEY` e o mesmo `JWT_SECRET` nos três — e precisam
+continuar iguais. Com chaves diferentes, o worker não decifra a Connection do DW e toda task falha
+com 401 na Execution API.
+
+A partir daqui todos os comandos partem da raiz do repositório.
 
 ## Etapa 01 — Subir o núcleo
 
